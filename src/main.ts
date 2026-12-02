@@ -8,7 +8,7 @@ import { existsSync, mkdirSync } from 'fs';
 import { join, resolve } from 'path';
 import { AppModule } from './app.module';
 import { ErrorsFilter } from './common/errors.filter';
-import { UPLOAD_DIR } from './config';
+import { APP_URL, UPLOAD_DIR } from './config';
 
 async function bootstrap() {
   const log = new Logger('Statusly');
@@ -26,6 +26,12 @@ async function bootstrap() {
   // rawBody lets the Paystack webhook check its signature against the exact bytes sent.
   const app = await NestFactory.create<NestExpressApplication>(AppModule, { rawBody: true });
   app.setGlobalPrefix('api');
+
+  // The web app is hosted on another domain (APP_URL), so allow it to call the API.
+  // Auth uses Bearer tokens, not cookies, so credentials aren't needed.
+  const origins = new Set([APP_URL, ...(process.env.CORS_ORIGINS ?? '').split(',').map((o) => o.trim().replace(/\/+$/, ''))].filter(Boolean));
+  if (process.env.NODE_ENV !== 'production') origins.add('http://localhost:5173');
+  app.enableCors({ origin: [...origins], methods: ['GET', 'POST', 'PUT', 'DELETE'], maxAge: 86400 });
   app.useGlobalFilters(new ErrorsFilter(app.get(HttpAdapterHost).httpAdapter));
 
   // Uploaded media. File names are random UUIDs, so URLs are unguessable.
