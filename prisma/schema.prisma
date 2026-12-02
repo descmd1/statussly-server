@@ -1,0 +1,146 @@
+// Statusly data model. See PRD "Data model".
+// Arrays and nested objects are stored as JSON strings so the schema works on
+// SQLite (local dev) and Postgres (production) without changes.
+
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "sqlite"
+  url      = env("DATABASE_URL")
+}
+
+model User {
+  id           String     @id @default(cuid())
+  email        String     @unique
+  name         String     @default("")
+  passwordHash String
+  createdAt    DateTime   @default(now())
+  businesses   Business[]
+}
+
+model Business {
+  id        String     @id @default(cuid())
+  ownerId   String
+  owner     User       @relation(fields: [ownerId], references: [id], onDelete: Cascade)
+  name      String
+  color     String     @default("#16a34a")
+  timezone  String     @default("Africa/Lagos")
+  createdAt DateTime   @default(now())
+  accounts  Account[]
+  media     Media[]
+  captions  Caption[]
+  posts     Post[]
+  sequences Sequence[]
+  logs      Log[]
+
+  @@index([ownerId])
+}
+
+model Account {
+  id         String   @id @default(cuid())
+  businessId String
+  business   Business @relation(fields: [businessId], references: [id], onDelete: Cascade)
+  platform   String // whatsapp | whatsapp_business | instagram | facebook | tiktok | snapchat
+  handle     String
+  isDefault  Boolean  @default(false)
+  createdAt  DateTime @default(now())
+
+  @@index([businessId])
+}
+
+model Media {
+  id         String   @id @default(cuid())
+  businessId String
+  business   Business @relation(fields: [businessId], references: [id], onDelete: Cascade)
+  kind       String // image | video
+  name       String
+  assetId    String   @unique // file name in object storage
+  mime       String
+  size       Int
+  createdAt  DateTime @default(now())
+
+  @@index([businessId])
+}
+
+model Caption {
+  id         String   @id @default(cuid())
+  businessId String
+  business   Business @relation(fields: [businessId], references: [id], onDelete: Cascade)
+  title      String
+  text       String   @default("")
+  price      String   @default("")
+  phone      String   @default("")
+  createdAt  DateTime @default(now())
+
+  @@index([businessId])
+}
+
+model Post {
+  id         String   @id @default(cuid())
+  businessId String
+  business   Business @relation(fields: [businessId], references: [id], onDelete: Cascade)
+  mediaIds   String   @default("[]") // JSON string[] (ordered)
+  caption    String   @default("")
+  campaign   String   @default("")
+  accounts   String   @default("[]") // JSON string[]
+  date       String // YYYY-MM-DD, first (or only) day
+  time       String // HH:mm
+  spreadFrom String?
+  spreadTo   String?
+  repeat     String   @default("once") // once | daily | weekly
+  days       String   @default("[]") // JSON number[] 0=Sun..6=Sat
+  until      String?
+  paused     Boolean  @default(false)
+  createdAt  DateTime @default(now())
+  updatedAt  DateTime @updatedAt
+
+  @@index([businessId])
+}
+
+model Sequence {
+  id         String    @id @default(cuid())
+  businessId String
+  business   Business  @relation(fields: [businessId], references: [id], onDelete: Cascade)
+  name       String
+  campaign   String    @default("")
+  accounts   String    @default("[]")
+  date       String
+  time       String
+  spreadFrom String?
+  spreadTo   String?
+  every      String    @default("expire") // expire | days | weekly
+  n          Int       @default(1)
+  loop       Boolean   @default(false)
+  until      String?
+  paused     Boolean   @default(false)
+  pausedAt   DateTime?
+  sets       String    @default("[]") // JSON [{ mediaIds: string[], caption: string }]
+  createdAt  DateTime  @default(now())
+  updatedAt  DateTime  @updatedAt
+
+  @@index([businessId])
+}
+
+// One row per posted item per account. id = occurrence key + "|" + date.
+model Log {
+  id         String   @id
+  businessId String
+  business   Business @relation(fields: [businessId], references: [id], onDelete: Cascade)
+  ref        String // post or sequence id
+  source     String // post | sequence
+  account    String?
+  platform   String?
+  mediaIds   String   @default("[]")
+  caption    String   @default("")
+  campaign   String   @default("")
+  date       String // scheduled local date
+  time       String
+  postedAt   DateTime @default(now())
+  views      Int?
+  replies    Int?
+  orders     Int?
+
+  @@index([businessId, date])
+}
