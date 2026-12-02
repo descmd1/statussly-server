@@ -1,13 +1,13 @@
 // Statusly data model. See PRD "Data model".
 // Arrays and nested objects are stored as JSON strings so the schema works on
-// SQLite (local dev) and Postgres (production) without changes.
+// SQLite and Postgres without changes. Production and local dev both use Postgres.
 
 generator client {
   provider = "prisma-client-js"
 }
 
 datasource db {
-  provider = "sqlite"
+  provider = "postgresql"
   url      = env("DATABASE_URL")
 }
 

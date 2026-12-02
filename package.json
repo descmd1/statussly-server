@@ -7,10 +7,12 @@
     "build": "nest build",
     "start": "node dist/main.js",
     "test": "jest",
-    "db:push": "prisma db push",
     "db:studio": "prisma studio",
     "postinstall": "prisma generate",
-    "media:migrate": "node scripts/migrate-uploads-to-cloudinary.js"
+    "media:migrate": "node scripts/migrate-uploads-to-cloudinary.js",
+    "db:migrate": "prisma migrate dev",
+    "db:deploy": "prisma migrate deploy",
+    "start:prod": "prisma migrate deploy && node dist/main.js"
   },
   "dependencies": {
     "@nestjs/common": "^11.0.0",
