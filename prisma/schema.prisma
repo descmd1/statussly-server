@@ -12,12 +12,72 @@ datasource db {
 }
 
 model User {
-  id           String     @id @default(cuid())
-  email        String     @unique
-  name         String     @default("")
-  passwordHash String
-  createdAt    DateTime   @default(now())
-  businesses   Business[]
+  id             String          @id @default(cuid())
+  email          String          @unique
+  name           String          @default("")
+  passwordHash   String
+  createdAt      DateTime        @default(now())
+  businesses     Business[]
+  refreshTokens  RefreshToken[]
+  payments       Payment[]
+  passwordResets PasswordReset[]
+
+  remindersEnabled Boolean @default(true)
+
+  // Billing (Paystack). The user has Pro while proUntil is in the future.
+  proUntil             DateTime?
+  paystackCustomerCode String?
+  subscriptionCode     String?
+  subscriptionToken    String? // Paystack email_token, needed to cancel
+  subscriptionStatus   String? // active | non-renewing | attention | cancelled | complete
+}
+
+// One row per successful Paystack charge. reference is unique, so a charge is
+// only ever recorded (and receipted) once, whether via redirect or webhook.
+model Payment {
+  id        String   @id @default(cuid())
+  userId    String
+  user      User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  reference String   @unique
+  amount    Int // kobo
+  currency  String   @default("NGN")
+  paidAt    DateTime
+  createdAt DateTime @default(now())
+
+  @@index([userId])
+}
+
+model PasswordReset {
+  id        String    @id @default(cuid())
+  userId    String
+  user      User      @relation(fields: [userId], references: [id], onDelete: Cascade)
+  tokenHash String    @unique // sha256 of the emailed token
+  expiresAt DateTime
+  usedAt    DateTime?
+  createdAt DateTime  @default(now())
+
+  @@index([userId])
+}
+
+// Occurrences a reminder email has already been sent for (id = occurrence logId).
+model ReminderSent {
+  id     String   @id
+  sentAt DateTime @default(now())
+
+  @@index([sentAt])
+}
+
+// One row per issued refresh token (id = the token's jti). Rows are kept until
+// they expire so reuse of an already-rotated token can be detected.
+model RefreshToken {
+  id        String    @id @default(cuid())
+  userId    String
+  user      User      @relation(fields: [userId], references: [id], onDelete: Cascade)
+  expiresAt DateTime
+  revokedAt DateTime?
+  createdAt DateTime  @default(now())
+
+  @@index([userId])
 }
 
 model Business {
@@ -56,7 +116,9 @@ model Media {
   business   Business @relation(fields: [businessId], references: [id], onDelete: Cascade)
   kind       String // image | video
   name       String
-  assetId    String   @unique // file name in object storage
+  assetId    String   @unique // Cloudinary public_id, or file name in UPLOAD_DIR when storage = local
+  storage    String   @default("local") // local | cloudinary
+  url        String   @default("") // full URL when storage = cloudinary
   mime       String
   size       Int
   createdAt  DateTime @default(now())

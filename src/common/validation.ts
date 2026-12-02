@@ -27,6 +27,14 @@ export const authSchema = z.object({
   name: z.string().trim().max(100).optional(),
 });
 
+export const refreshSchema = z.object({ refreshToken: z.string().min(1).max(2000) });
+export const forgotSchema = z.object({ email: z.string().trim().toLowerCase().email('enter a valid email') });
+export const resetSchema = z.object({
+  token: z.string().min(1).max(200),
+  password: z.string().min(8, 'password must be at least 8 characters').max(200),
+});
+export const prefsSchema = z.object({ remindersEnabled: z.boolean() });
+
 export const businessSchema = z.object({
   name: z.string().trim().min(1, 'name is required').max(80),
   color: z.string().regex(/^#[0-9a-fA-F]{6}$/).optional(),

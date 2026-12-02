@@ -16,20 +16,26 @@ import type { Business } from '@prisma/client';
 import { randomUUID } from 'crypto';
 import { unlink } from 'fs/promises';
 import { diskStorage } from 'multer';
-import { join } from 'path';
+import { tmpdir } from 'os';
 import { z } from 'zod';
+import { BillingService } from '../billing/billing.service';
 import { Biz } from '../common/auth';
 import { PrismaService } from '../common/prisma.service';
 import { mediaOut, parseArr } from '../common/serialize';
+import { StoredFile, StorageService } from '../common/storage.service';
 import { idsSchema, ZodPipe } from '../common/validation';
-import { ALLOWED_MIME, MAX_FILE_BYTES, UPLOAD_DIR } from '../config';
+import { ALLOWED_MIME, MAX_FILE_BYTES } from '../config';
 
 const renameSchema = z.object({ name: z.string().trim().min(1).max(120) });
 
 /** FR-3 Upload and FR-9 Content library */
 @Controller('businesses/:bid/media')
 export class MediaController {
-  constructor(private prisma: PrismaService) {}
+  constructor(
+    private prisma: PrismaService,
+    private billing: BillingService,
+    private storage: StorageService,
+  ) {}
 
   @Get()
   async list(@Biz() b: Business) {
@@ -45,7 +51,8 @@ export class MediaController {
   @UseInterceptors(
     FilesInterceptor('files', 50, {
       storage: diskStorage({
-        destination: (_req, _file, cb) => cb(null, UPLOAD_DIR),
+        // Staged in the OS temp folder, then uploaded to Cloudinary and deleted.
+        destination: (_req, _file, cb) => cb(null, tmpdir()),
         filename: (_req, file, cb) => cb(null, randomUUID() + (ALLOWED_MIME[file.mimetype]?.ext ?? '')),
       }),
       limits: { fileSize: MAX_FILE_BYTES },
@@ -56,22 +63,35 @@ export class MediaController {
     }),
   )
   async upload(@Biz() b: Business, @UploadedFiles() files: Express.Multer.File[]) {
-    if (!files?.length) throw new BadRequestException('Choose at least one file');
-    const created = await this.prisma.$transaction(
-      files.map((f) =>
-        this.prisma.media.create({
-          data: {
-            businessId: b.id,
-            kind: ALLOWED_MIME[f.mimetype].kind,
-            name: f.originalname.replace(/\.[^.]+$/, '').slice(0, 120) || 'Untitled',
-            assetId: f.filename,
-            mime: f.mimetype,
-            size: f.size,
-          },
-        }),
-      ),
-    );
-    return created.map((m) => mediaOut(m));
+    const stored: StoredFile[] = [];
+    try {
+      if (!files?.length) throw new BadRequestException('Choose at least one file');
+      await this.billing.assertCanAddMedia(b.ownerId, files.length);
+      for (const f of files) stored.push(await this.storage.upload(f.path, b.id, ALLOWED_MIME[f.mimetype].kind));
+      const created = await this.prisma.$transaction(
+        files.map((f, i) =>
+          this.prisma.media.create({
+            data: {
+              businessId: b.id,
+              kind: ALLOWED_MIME[f.mimetype].kind,
+              name: f.originalname.replace(/\.[^.]+$/, '').slice(0, 120) || 'Untitled',
+              assetId: stored[i].assetId,
+              storage: stored[i].storage,
+              url: stored[i].url,
+              mime: f.mimetype,
+              size: f.size,
+            },
+          }),
+        ),
+      );
+      return created.map((m) => mediaOut(m));
+    } catch (err) {
+      // Don't leave files in Cloudinary that no media row points to.
+      await this.storage.remove(stored.map((s, i) => ({ ...s, kind: ALLOWED_MIME[files[i].mimetype].kind })));
+      throw err;
+    } finally {
+      await Promise.all((files ?? []).map((f) => unlink(f.path).catch(() => undefined)));
+    }
   }
 
   @Put(':id')
@@ -105,7 +125,7 @@ export class MediaController {
         return this.prisma.sequence.update({ where: { id: s.id }, data: { sets: JSON.stringify(sets) } });
       });
     await this.prisma.$transaction([...postUpdates, ...seqUpdates, this.prisma.media.deleteMany({ where: { id: { in: [...gone] } } })]);
-    await Promise.all(media.map((m) => unlink(join(UPLOAD_DIR, m.assetId)).catch(() => undefined)));
+    await this.storage.remove(media);
     return { deleted: media.length, postsUpdated: postUpdates.length, sequencesUpdated: seqUpdates.length };
   }
 }

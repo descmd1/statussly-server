@@ -1,14 +1,13 @@
 import { BadRequestException, Body, Controller, Delete, Get, Param, Post, Put } from '@nestjs/common';
 import type { Business } from '@prisma/client';
-import { unlink } from 'fs/promises';
 import { IANAZone } from 'luxon';
-import { join } from 'path';
 import { z } from 'zod';
+import { BillingService } from '../billing/billing.service';
 import { Biz, UserId } from '../common/auth';
 import { PrismaService } from '../common/prisma.service';
 import { businessOut } from '../common/serialize';
+import { StorageService } from '../common/storage.service';
 import { businessSchema, ZodPipe } from '../common/validation';
-import { UPLOAD_DIR } from '../config';
 
 type Body_ = z.infer<typeof businessSchema>;
 
@@ -19,7 +18,11 @@ function checkZone(tz?: string) {
 /** FR-1 Businesses */
 @Controller('businesses')
 export class BusinessesController {
-  constructor(private prisma: PrismaService) {}
+  constructor(
+    private prisma: PrismaService,
+    private billing: BillingService,
+    private storage: StorageService,
+  ) {}
 
   @Get()
   async list(@UserId() userId: string) {
@@ -30,6 +33,7 @@ export class BusinessesController {
   @Post()
   async create(@UserId() userId: string, @Body(new ZodPipe(businessSchema)) body: Body_) {
     checkZone(body.timezone);
+    await this.billing.assertCanAddBusiness(userId);
     const b = await this.prisma.business.create({ data: { ...body, ownerId: userId } });
     return businessOut(b);
   }
@@ -42,9 +46,9 @@ export class BusinessesController {
 
   @Delete(':bid')
   async remove(@Biz() b: Business, @Param('bid') _bid: string) {
-    const media = await this.prisma.media.findMany({ where: { businessId: b.id }, select: { assetId: true } });
+    const media = await this.prisma.media.findMany({ where: { businessId: b.id }, select: { assetId: true, storage: true, kind: true } });
     await this.prisma.business.delete({ where: { id: b.id } });
-    await Promise.all(media.map((m) => unlink(join(UPLOAD_DIR, m.assetId)).catch(() => undefined)));
+    await this.storage.remove(media);
     return { ok: true };
   }
 }

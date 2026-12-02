@@ -24,7 +24,7 @@ export const mediaOut = (m: Media, posted = false) => ({
   name: m.name,
   mime: m.mime,
   size: m.size,
-  url: `/files/${m.assetId}`,
+  url: m.storage === 'cloudinary' ? m.url : `/files/${m.assetId}`,
   createdAt: m.createdAt,
   posted,
 });

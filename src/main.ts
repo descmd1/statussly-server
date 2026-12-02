@@ -12,12 +12,19 @@ import { UPLOAD_DIR } from './config';
 
 async function bootstrap() {
   const log = new Logger('Statusly');
-  if (!process.env.JWT_SECRET || process.env.JWT_SECRET === 'change-me') {
-    if (process.env.NODE_ENV === 'production') throw new Error('Set JWT_SECRET before running in production');
-    log.warn('JWT_SECRET is not set; using an insecure development secret');
+  for (const name of ['JWT_SECRET', 'JWT_REFRESH_SECRET']) {
+    const value = process.env[name];
+    if (!value || value === 'change-me') {
+      if (process.env.NODE_ENV === 'production') throw new Error(`Set ${name} before running in production`);
+      log.warn(`${name} is not set; using an insecure development secret`);
+    }
+  }
+  if (process.env.JWT_SECRET && process.env.JWT_SECRET === process.env.JWT_REFRESH_SECRET) {
+    throw new Error('JWT_SECRET and JWT_REFRESH_SECRET must be different');
   }
 
-  const app = await NestFactory.create<NestExpressApplication>(AppModule);
+  // rawBody lets the Paystack webhook check its signature against the exact bytes sent.
+  const app = await NestFactory.create<NestExpressApplication>(AppModule, { rawBody: true });
   app.setGlobalPrefix('api');
   app.useGlobalFilters(new ErrorsFilter(app.get(HttpAdapterHost).httpAdapter));
 
