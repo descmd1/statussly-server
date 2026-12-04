@@ -1,10 +1,16 @@
 import { Injectable, Logger, OnModuleDestroy, OnModuleInit } from '@nestjs/common';
 import { DateTime } from 'luxon';
 import { PrismaService } from '../common/prisma.service';
+import { APP_URL } from '../config';
 import { MailService } from '../mail/mail.service';
 import { reminderEmail, ReminderItem } from '../mail/templates';
+import { PushService } from '../push/push.service';
 import { addDays, todayIn } from '../schedule/engine';
 import { ScheduleService } from '../schedule/schedule.service';
+
+/** Opens the app on Today for that business, scrolled to and highlighting the post. */
+const postLink = (businessId: string, logId: string) =>
+  `${APP_URL}/?b=${encodeURIComponent(businessId)}&focus=${encodeURIComponent(logId)}`;
 
 const TICK_MS = 60_000;
 /** Only remind for posts that became due recently, so a restart doesn't email a backlog. */
@@ -41,6 +47,7 @@ export class ReminderService implements OnModuleInit, OnModuleDestroy {
     private prisma: PrismaService,
     private schedule: ScheduleService,
     private mail: MailService,
+    private push: PushService,
   ) {}
 
   onModuleInit() {
@@ -53,7 +60,7 @@ export class ReminderService implements OnModuleInit, OnModuleDestroy {
     if (this.timer) clearInterval(this.timer);
   }
 
-  /** One pass: find newly due posts and email their owners. Returns the number of emails sent. */
+  /** One pass: find newly due posts and remind their owners by email and/or push. Returns the number of users reminded. */
   async tick(now = new Date()): Promise<number> {
     if (this.running) return 0;
     this.running = true;
@@ -62,9 +69,13 @@ export class ReminderService implements OnModuleInit, OnModuleDestroy {
       const nowIso = now.toISOString();
       const fromIso = new Date(now.getTime() - WINDOW_MS).toISOString();
       const users = await this.prisma.user.findMany({
-        // Only subscribers: unpaid users can't open the app to post anyway.
-        where: { remindersEnabled: true, proUntil: { gt: now }, businesses: { some: {} } },
-        select: { id: true, email: true, businesses: true },
+        // Only subscribers (unpaid users can't open the app to post), with email reminders or a device for push.
+        where: {
+          proUntil: { gt: now },
+          businesses: { some: {} },
+          OR: [{ remindersEnabled: true }, { pushSubscriptions: { some: {} } }],
+        },
+        select: { id: true, email: true, remindersEnabled: true, businesses: true, _count: { select: { pushSubscriptions: true } } },
       });
 
       for (const user of users) {
@@ -82,6 +93,7 @@ export class ReminderService implements OnModuleInit, OnModuleDestroy {
                   title: reminderTitle(o),
                   where: o.platform ? `${PLATFORM_NAMES[o.platform] ?? o.platform}${o.handle ? ` · ${o.handle}` : ''}` : 'Any account',
                   time: o.time,
+                  link: postLink(b.id, o.logId),
                 },
               });
             }
@@ -94,7 +106,29 @@ export class ReminderService implements OnModuleInit, OnModuleDestroy {
           if (!fresh.length) continue;
 
           fresh.sort((a, b) => a.item.time.localeCompare(b.item.time));
-          await this.mail.send(user.email, reminderEmail(fresh.map((f) => f.item)));
+          const items = fresh.map((f) => f.item);
+          let delivered = false;
+          if (user.remindersEnabled) {
+            try {
+              await this.mail.send(user.email, reminderEmail(items));
+              delivered = true;
+            } catch (err) {
+              this.log.error(`Reminder email to user ${user.id} failed: ${(err as Error).message}`);
+            }
+          }
+          if (user._count.pushSubscriptions > 0) {
+            const first = items[0];
+            const n = items.length;
+            const pushed = await this.push.send(user.id, {
+              title: n === 1 ? `Time to post: ${first.title}` : `${n} posts are ready to post`,
+              body: n === 1 ? `${first.where} · tap to share it now` : items.map((i) => i.title).join(' · ').slice(0, 140),
+              url: first.link,
+              tag: 'statusly-reminder',
+            });
+            if (pushed > 0) delivered = true;
+          }
+          // Not delivered anywhere: leave unmarked so the next pass retries (while still within the window).
+          if (!delivered) continue;
           await this.prisma.$transaction(fresh.map((f) => this.prisma.reminderSent.create({ data: { id: f.logId } })));
           sent++;
         } catch (err) {

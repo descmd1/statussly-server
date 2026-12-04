@@ -16,6 +16,8 @@ import { LogsController } from './modules/logs.controller';
 import { MediaController } from './modules/media.controller';
 import { MailService } from './mail/mail.service';
 import { PostsController } from './modules/posts.controller';
+import { PushController } from './push/push.controller';
+import { PushService } from './push/push.service';
 import { SequencesController } from './modules/sequences.controller';
 import { ScheduleController } from './schedule/schedule.controller';
 import { ReminderService } from './reminders/reminder.service';
@@ -34,6 +36,7 @@ import { ScheduleService } from './schedule/schedule.service';
     ScheduleController,
     LogsController,
     BillingController,
+    PushController,
   ],
   providers: [
     PrismaService,
@@ -43,6 +46,7 @@ import { ScheduleService } from './schedule/schedule.service';
     PaystackService,
     BillingService,
     ReminderService,
+    PushService,
     { provide: APP_GUARD, useClass: AuthGuard },
   ],
 })

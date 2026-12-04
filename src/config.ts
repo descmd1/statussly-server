@@ -22,6 +22,12 @@ export const CLOUDINARY = {
   apiSecret: process.env.CLOUD_SECRET_KEY ?? '',
 };
 
+export const VAPID = {
+  publicKey: process.env.VAPID_PUBLIC_KEY ?? '',
+  privateKey: process.env.VAPID_PRIVATE_KEY ?? '',
+  subject: process.env.VAPID_SUBJECT || `mailto:${process.env.EMAIL_USER ?? 'admin@example.com'}`,
+};
+
 export const EMAIL = {
   host: process.env.EMAIL_HOST ?? '',
   port: Number(process.env.EMAIL_PORT ?? 587),

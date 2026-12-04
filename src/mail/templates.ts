@@ -58,24 +58,25 @@ export interface ReminderItem {
   title: string;
   where: string; // e.g. "WhatsApp · @shop" or "Any account"
   time: string; // local HH:mm
+  link: string; // opens the app at this post, ready to share
 }
 
 export function reminderEmail(items: ReminderItem[]): Email {
   const n = items.length;
   const subject = n === 1 ? `Time to post: ${items[0].title}` : `${n} posts are ready to post`;
-  const lines = items.map((i) => `• ${i.time} · ${i.title} — ${i.where} (${i.business})`).join('\n');
+  const lines = items.map((i) => `• ${i.time} · ${i.title} — ${i.where} (${i.business})\n  Share it: ${i.link}`).join('\n');
   const rows = items
     .map(
       (i) =>
-        `<tr><td style="padding:8px 0;border-top:1px solid #e5e7eb"><strong>${esc(i.time)} · ${esc(i.title)}</strong><br><span style="color:#6b7280;font-size:13px">${esc(i.where)} · ${esc(i.business)}</span></td></tr>`,
+        `<tr><td style="padding:8px 0;border-top:1px solid #e5e7eb"><a href="${esc(i.link)}" style="color:#1f2937;text-decoration:none"><strong>${esc(i.time)} · ${esc(i.title)}</strong></a><br><span style="color:#6b7280;font-size:13px">${esc(i.where)} · ${esc(i.business)} · </span><a href="${esc(i.link)}" style="color:#16a34a;font-size:13px">Share it</a></td></tr>`,
     )
     .join('');
   return {
     subject,
-    text: `${n === 1 ? 'This post is' : 'These posts are'} due now:\n\n${lines}\n\nOpen Statusly to post: ${APP_URL}\n\nTurn off reminders in Settings: ${APP_URL}/settings\n`,
+    text: `${n === 1 ? 'This post is' : 'These posts are'} due now:\n\n${lines}\n\nTurn off reminders in Settings: ${APP_URL}/settings\n`,
     html: layout(
       n === 1 ? 'A post is due now' : `${n} posts are due now`,
-      `<table role="presentation" width="100%" cellspacing="0" cellpadding="0">${rows}</table>${button(APP_URL, 'Open Statusly to post')}<p style="color:#6b7280;font-size:13px">Don't want these? <a href="${esc(APP_URL)}/settings" style="color:#16a34a">Turn off reminders in Settings</a>.</p>`,
+      `<table role="presentation" width="100%" cellspacing="0" cellpadding="0">${rows}</table>${button(items[0].link, n === 1 ? 'Share it now' : 'Open the first post')}<p style="color:#6b7280;font-size:13px">Don't want these? <a href="${esc(APP_URL)}/settings" style="color:#16a34a">Turn off reminders in Settings</a>.</p>`,
     ),
   };
 }

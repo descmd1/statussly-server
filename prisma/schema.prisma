@@ -30,6 +30,7 @@ model User {
   subscriptionCode     String?
   subscriptionToken    String? // Paystack email_token, needed to cancel
   subscriptionStatus   String? // active | non-renewing | attention | cancelled | complete
+  pushSubscriptions    PushSubscription[]
 }
 
 // One row per successful Paystack charge. reference is unique, so a charge is
@@ -55,6 +56,19 @@ model PasswordReset {
   expiresAt DateTime
   usedAt    DateTime?
   createdAt DateTime  @default(now())
+
+  @@index([userId])
+}
+
+// One row per browser/device that turned on push notifications.
+model PushSubscription {
+  id        String   @id @default(cuid())
+  userId    String
+  user      User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  endpoint  String   @unique
+  p256dh    String
+  auth      String
+  createdAt DateTime @default(now())
 
   @@index([userId])
 }
