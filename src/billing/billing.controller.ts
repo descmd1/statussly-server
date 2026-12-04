@@ -1,13 +1,14 @@
 import { Body, Controller, Get, Headers, HttpCode, Logger, Post, RawBodyRequest, Req, UnauthorizedException } from '@nestjs/common';
 import type { Request } from 'express';
 import { z } from 'zod';
-import { Public, UserId } from '../common/auth';
+import { AllowUnpaid, Public, UserId } from '../common/auth';
 import { ZodPipe } from '../common/validation';
 import { BillingService } from './billing.service';
 import { PaystackService } from './paystack.service';
 
 const verifySchema = z.object({ reference: z.string().trim().min(1).max(200) });
 
+@AllowUnpaid()
 @Controller('billing')
 export class BillingController {
   private log = new Logger('Billing');

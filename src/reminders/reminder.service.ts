@@ -62,7 +62,8 @@ export class ReminderService implements OnModuleInit, OnModuleDestroy {
       const nowIso = now.toISOString();
       const fromIso = new Date(now.getTime() - WINDOW_MS).toISOString();
       const users = await this.prisma.user.findMany({
-        where: { remindersEnabled: true, businesses: { some: {} } },
+        // Only subscribers: unpaid users can't open the app to post anyway.
+        where: { remindersEnabled: true, proUntil: { gt: now }, businesses: { some: {} } },
         select: { id: true, email: true, businesses: true },
       });
 

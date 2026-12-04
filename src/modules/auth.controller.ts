@@ -3,7 +3,8 @@ import { JwtService } from '@nestjs/jwt';
 import * as bcrypt from 'bcryptjs';
 import { createHash, randomBytes } from 'crypto';
 import { z } from 'zod';
-import { Public, UserId } from '../common/auth';
+import { BillingService, isPro } from '../billing/billing.service';
+import { AllowUnpaid, Public, UserId } from '../common/auth';
 import { PrismaService } from '../common/prisma.service';
 import { authSchema, forgotSchema, prefsSchema, refreshSchema, resetSchema, ZodPipe } from '../common/validation';
 import { APP_URL, JWT_REFRESH_SECRET, REFRESH_TOKEN_TTL_SECONDS } from '../config';
@@ -19,11 +20,13 @@ const RESET_TTL_MS = 60 * 60_000;
 /** Don't send another reset email if one was sent this recently. */
 const RESET_COOLDOWN_MS = 60_000;
 const sha256 = (s: string) => createHash('sha256').update(s).digest('hex');
-const userOut = (u: { id: string; email: string; name: string; remindersEnabled: boolean }) => ({
+const userOut = (u: { id: string; email: string; name: string; remindersEnabled: boolean; proUntil: Date | null }) => ({
   id: u.id,
   email: u.email,
   name: u.name,
   remindersEnabled: u.remindersEnabled,
+  /** Whether the user has an active subscription. Without one, the app shows only the paywall. */
+  pro: isPro(u),
 });
 
 /**
@@ -33,12 +36,14 @@ const userOut = (u: { id: string; email: string; name: string; remindersEnabled:
  */
 const REUSE_GRACE_MS = 30_000;
 
+@AllowUnpaid()
 @Controller('auth')
 export class AuthController {
   constructor(
     private prisma: PrismaService,
     private jwt: JwtService,
     private mail: MailService,
+    private billing: BillingService,
   ) {}
 
   /** Issues a short-lived access token and a new refresh token for the user. */
@@ -55,7 +60,7 @@ export class AuthController {
     return { token, refreshToken };
   }
 
-  private async session(user: { id: string; email: string; name: string; remindersEnabled: boolean }) {
+  private async session(user: { id: string; email: string; name: string; remindersEnabled: boolean; proUntil: Date | null }) {
     return { ...(await this.issueTokens(user.id)), user: userOut(user) };
   }
 
@@ -164,7 +169,8 @@ export class AuthController {
 
   @Get('me')
   async me(@UserId() userId: string) {
-    const user = await this.prisma.user.findUnique({ where: { id: userId } });
+    // current() also catches up with Paystack if the subscription renewed without a webhook.
+    const user = await this.billing.current(userId).catch(() => null);
     if (!user) throw new NotFoundException();
     return { user: userOut(user) };
   }
